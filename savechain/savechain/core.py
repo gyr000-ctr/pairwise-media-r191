@@ -6,24 +6,74 @@ class SaveChain:
 
     def __init__(self, blocks):
         """构造"""
-        raise NotImplementedError
+        if not isinstance(blocks, int) or isinstance(blocks, bool) or blocks <= 0:
+            raise ValueError("blocks must be a positive integer")
+        self._n = blocks
+        # 结构一：依赖图，父 -> 子表
+        self._children = [[] for _ in range(blocks)]
+        # 已登记的 (child, parent) 边，用于 O(1) 判重
+        self._edges = set()
+        # 结构二：脏块集合
+        self._dirty = set()
+        self._data = [None] * blocks
+
+    def _check(self, idx):
+        if not isinstance(idx, int) or isinstance(idx, bool) or not 0 <= idx < self._n:
+            raise IndexError("block index out of range: %r" % (idx,))
 
     def depend(self, child, parent):
         """登记依赖"""
-        raise NotImplementedError
+        self._check(child)
+        self._check(parent)
+        if (child, parent) in self._edges:
+            return False
+        # 成环判定：若 parent 已是 child 的后代（或二者相同），新增 父->子 边即成环
+        if parent == child or self._reachable(child, parent):
+            raise ValueError("dependency cycle: %r -> %r" % (child, parent))
+        self._edges.add((child, parent))
+        self._children[parent].append(child)
+        return True
+
+    def _reachable(self, start, target):
+        """沿父->子边从 start 出发能否到达 target"""
+        stack = [start]
+        seen = {start}
+        while stack:
+            node = stack.pop()
+            for nxt in self._children[node]:
+                if nxt == target:
+                    return True
+                if nxt not in seen:
+                    seen.add(nxt)
+                    stack.append(nxt)
+        return False
 
     def write(self, idx, data):
         """写入"""
-        raise NotImplementedError
+        self._check(idx)
+        self._data[idx] = data
+        # 沿父子边下推一次，把自身与全部后代标脏
+        stack = [idx]
+        dirty = self._dirty
+        children = self._children
+        while stack:
+            node = stack.pop()
+            if node not in dirty:
+                dirty.add(node)
+                stack.extend(children[node])
+        return True
 
     def dirty(self):
         """脏块"""
-        raise NotImplementedError
+        return sorted(self._dirty)
 
     def flush(self):
         """落盘"""
-        raise NotImplementedError
+        count = len(self._dirty)
+        self._dirty.clear()
+        return count
 
     def read(self, idx):
         """读取"""
-        raise NotImplementedError
+        self._check(idx)
+        return self._data[idx]
